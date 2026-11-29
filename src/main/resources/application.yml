@@ -16,6 +16,9 @@ spring:
       database: ${REDIS_DATABASE:0}
   # DeepSeek 走 OpenAI 兼容接口：base-url 指向 DeepSeek，Key 从环境变量读，别写死
   ai:
+    model:
+      chat: openai
+      embedding: ollama
     openai:
       api-key: ${DEEPSEEK_API_KEY}
       base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
@@ -23,6 +26,15 @@ spring:
         options:
           model: ${DEEPSEEK_MODEL:deepseek-flash}
           temperature: 0.3
+      embedding:
+        enabled: false
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        enabled: false
+      embedding:
+        options:
+          model: bge-m3
 
 mybatis-plus:
   configuration:

@@ -58,6 +58,24 @@
             <artifactId>spring-ai-starter-model-openai</artifactId>
         </dependency>
 
+        <!-- Ollama：只用它做 embedding，把文本转成向量。聊天还是走 DeepSeek，不用 Ollama 聊天 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-ollama</artifactId>
+        </dependency>
+
+        <!-- 向量库：SimpleVectorStore 在这个包里，RAG 最小版先用它 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-vector-store</artifactId>
+        </dependency>
+
+        <!-- PDF 读取：上传的 PDF 靠它读出文字 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-pdf-document-reader</artifactId>
+        </dependency>
+
         <!-- MyBatis-Plus：必须是带 spring-boot3 的 starter，旧版配 Boot 3 启动失败 -->
         <dependency>
             <groupId>com.baomidou</groupId>

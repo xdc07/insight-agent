@@ -40,3 +40,4 @@ build/
 # 本地私有配置，防止密钥、密码上传
 application-local.yml
 .env
+data/
