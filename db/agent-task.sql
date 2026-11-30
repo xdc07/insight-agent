@@ -1,0 +1,39 @@
+USE data_agent;
+
+CREATE TABLE IF NOT EXISTS agent_task (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  dataset_id BIGINT NOT NULL,
+  question VARCHAR(1000) DEFAULT NULL,
+  goal VARCHAR(500) DEFAULT NULL,
+  plan_json TEXT,
+  status VARCHAR(20) NOT NULL DEFAULT 'RUNNING',
+  final_answer TEXT,
+  error_message VARCHAR(500) DEFAULT NULL,
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+  start_time DATETIME DEFAULT NULL,
+  finish_time DATETIME DEFAULT NULL,
+  update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_user_id (user_id),
+  INDEX idx_dataset_id (dataset_id)
+);
+
+CREATE TABLE IF NOT EXISTS agent_task_step (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  task_id BIGINT NOT NULL,
+  step_no INT NOT NULL,
+  description VARCHAR(500) DEFAULT NULL,
+  tool_name VARCHAR(50) DEFAULT NULL,
+  arguments_json TEXT,
+  status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+  result_json TEXT,
+  result_summary TEXT,
+  error_message VARCHAR(500) DEFAULT NULL,
+  retry_count INT DEFAULT 0,
+  start_time DATETIME DEFAULT NULL,
+  finish_time DATETIME DEFAULT NULL,
+  duration_ms BIGINT DEFAULT NULL,
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+  update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_task_id (task_id)
+);
