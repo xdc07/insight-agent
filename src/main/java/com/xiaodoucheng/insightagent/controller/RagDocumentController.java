@@ -21,6 +21,7 @@ public class RagDocumentController {
         this.ragDocumentService = ragDocumentService;
     }
 
+    /** 上传后立刻返回文档记录（状态 PROCESSING），切段向量化在后台跑，用 status 接口轮询。 */
     @PostMapping("/upload")
     public Result upload(@RequestParam("file") MultipartFile file) {
         return ragDocumentService.upload(file);
@@ -29,6 +30,11 @@ public class RagDocumentController {
     @GetMapping
     public Result list() {
         return ragDocumentService.list();
+    }
+
+    @GetMapping("/{id}/status")
+    public Result status(@PathVariable Long id) {
+        return ragDocumentService.status(id);
     }
 
     @DeleteMapping("/{id}")

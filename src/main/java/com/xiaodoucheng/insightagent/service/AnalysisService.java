@@ -13,9 +13,7 @@ import com.xiaodoucheng.insightagent.utils.UserHolder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Service;
-import com.xiaodoucheng.insightagent.tool.DatasetTools;
 import reactor.core.publisher.Flux;
-import com.xiaodoucheng.insightagent.utils.UserHolder;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import java.time.LocalDateTime;
@@ -102,7 +100,17 @@ public class AnalysisService {
                 .orderByDesc(AnalysisRecord::getCreateTime));
         return Result.ok(records);
     }
+    /** 归属校验：数据集不存在或不是当前用户的，都当不存在处理，不泄露别人的数据是否存在。 */
+    private boolean datasetBelongsToCurrentUser(Long datasetId) {
+        Dataset dataset = datasetMapper.selectById(datasetId);
+        return dataset != null && dataset.getUserId().equals(UserHolder.getUser().getId());
+    }
+
     public String chat(Long datasetId, String question) {
+        // 入口先验归属：工具层本来也会验，但入口拦住能少调一次模型，也避免拿别人的数据集 id 来试探。
+        if (!datasetBelongsToCurrentUser(datasetId)) {
+            return "数据集不存在，请先在上方选择一个数据集再提问。";
+        }
         return chatClient.prompt()
                 .system("你是一名数据分析助手。回答涉及具体数字时，必须调用工具获取真实统计，不许编造。当前数据集ID是：" + datasetId)
                 .user(question)
@@ -117,6 +125,9 @@ public class AnalysisService {
         return datasetService.chartData(datasetId, chartType, categoryColumn, valueColumn, agg);
     }
     public Flux<String> chatStream(Long datasetId, String question) {
+        if (!datasetBelongsToCurrentUser(datasetId)) {
+            return Flux.just("数据集不存在，请先在上方选择一个数据集再提问。");
+        }
         return chatClient.prompt()
                 .system("你是一名数据分析助手。回答涉及具体数字时，必须调用工具获取真实统计，不许编造。当前数据集ID是：" + datasetId)
                 .user(question)

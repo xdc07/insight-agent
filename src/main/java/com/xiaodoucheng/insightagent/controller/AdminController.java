@@ -3,12 +3,15 @@ package com.xiaodoucheng.insightagent.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.xiaodoucheng.insightagent.common.RequireRole;
 import com.xiaodoucheng.insightagent.common.Result;
+import com.xiaodoucheng.insightagent.entity.AuditLog;
 import com.xiaodoucheng.insightagent.entity.Dataset;
 import com.xiaodoucheng.insightagent.entity.DatasetRow;
 import com.xiaodoucheng.insightagent.entity.User;
+import com.xiaodoucheng.insightagent.mapper.AuditLogMapper;
 import com.xiaodoucheng.insightagent.mapper.DatasetMapper;
 import com.xiaodoucheng.insightagent.mapper.DatasetRowMapper;
 import com.xiaodoucheng.insightagent.mapper.UserMapper;
+import com.xiaodoucheng.insightagent.service.AuditLogService;
 import com.xiaodoucheng.insightagent.utils.UserHolder;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -22,6 +25,7 @@ import java.util.Set;
  * 登录了但不是管理员会被 RoleInterceptor 拦（403）。
  * 注意：改了某个用户的角色之后，那个用户要重新登录一次，
  * 新 Token 里才有新角色，老 Token 里还是旧角色，这是 Token 方案本身的特点。
+ * 删数据集、改角色这类敏感操作会写审计日志，可以用 /admin/audit-logs 回看。
  */
 @RestController
 @RequestMapping("/admin")
@@ -31,13 +35,18 @@ public class AdminController {
     private final UserMapper userMapper;
     private final DatasetMapper datasetMapper;
     private final DatasetRowMapper datasetRowMapper;
+    private final AuditLogMapper auditLogMapper;
+    private final AuditLogService auditLogService;
     private final StringRedisTemplate stringRedisTemplate;
 
     public AdminController(UserMapper userMapper, DatasetMapper datasetMapper,
-                           DatasetRowMapper datasetRowMapper, StringRedisTemplate stringRedisTemplate) {
+                           DatasetRowMapper datasetRowMapper, AuditLogMapper auditLogMapper,
+                           AuditLogService auditLogService, StringRedisTemplate stringRedisTemplate) {
         this.userMapper = userMapper;
         this.datasetMapper = datasetMapper;
         this.datasetRowMapper = datasetRowMapper;
+        this.auditLogMapper = auditLogMapper;
+        this.auditLogService = auditLogService;
         this.stringRedisTemplate = stringRedisTemplate;
     }
 
@@ -72,6 +81,8 @@ public class AdminController {
         if (memoryKeys != null && !memoryKeys.isEmpty()) {
             stringRedisTemplate.delete(memoryKeys);
         }
+        auditLogService.log("DELETE_DATASET", "DATASET", id,
+                "删除数据集《" + dataset.getName() + "》（原属用户 " + dataset.getUserId() + "）");
         return Result.ok();
     }
 
@@ -88,8 +99,20 @@ public class AdminController {
         if (UserHolder.getUser().getId().equals(id) && "USER".equals(role)) {
             return Result.fail("不能把自己的管理员身份去掉");
         }
+        String oldRole = user.getRole();
         user.setRole(role);
         userMapper.updateById(user);
+        auditLogService.log("UPDATE_ROLE", "USER", id,
+                "用户角色从 " + oldRole + " 改为 " + role);
         return Result.ok();
+    }
+
+    /** 看最近 100 条审计日志，管理员专用。 */
+    @GetMapping("/audit-logs")
+    public Result auditLogs() {
+        return Result.ok(auditLogMapper.selectList(
+                new LambdaQueryWrapper<AuditLog>()
+                        .orderByDesc(AuditLog::getId)
+                        .last("LIMIT 100")));
     }
 }
