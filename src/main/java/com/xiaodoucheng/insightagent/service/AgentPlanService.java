@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * 任务总控：创建任务后丢到线程池后台执行，依次走规划、执行、汇总，
@@ -71,7 +72,16 @@ public class AgentPlanService {
         snapshot.setId(user.getId());
         snapshot.setRole(user.getRole());
         Long taskId = task.getId();
-        datasetExecutor.execute(() -> run(taskId, snapshot, datasetId, question));
+        try {
+            datasetExecutor.execute(() -> run(taskId, snapshot, datasetId, question));
+        } catch (RejectedExecutionException e) {
+            log.warn("任务 {} 入队失败", taskId, e);
+            task.setStatus("FAILED");
+            task.setErrorMessage("任务入队失败：系统繁忙");
+            task.setFinishTime(LocalDateTime.now());
+            taskMapper.updateById(task);
+            return Result.fail("系统正忙，请稍后再试");
+        }
         return Result.ok(taskId);
     }
 

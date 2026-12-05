@@ -21,6 +21,12 @@ import java.util.concurrent.TimeUnit;
 @Service
 public class UserService {
 
+    private static final long SEND_CODE_INTERVAL_SECONDS = 60L;
+    private static final int MAX_LOGIN_FAILURES = 5;
+    private static final long LOGIN_FAILURE_WINDOW_MINUTES = 5L;
+    private static final String SEND_CODE_LIMIT_KEY = "login:code:send:";
+    private static final String LOGIN_FAILURE_KEY = "login:fail:";
+
     private final UserMapper userMapper;
     private final StringRedisTemplate stringRedisTemplate;
 
@@ -32,6 +38,11 @@ public class UserService {
     public Result sendCode(String phone) {
         if (phone == null || !phone.matches("^1[3-9]\\d{9}$")) {
             return Result.fail("手机号格式错误");
+        }
+        Boolean allowed = stringRedisTemplate.opsForValue().setIfAbsent(
+                SEND_CODE_LIMIT_KEY + phone, "1", SEND_CODE_INTERVAL_SECONDS, TimeUnit.SECONDS);
+        if (!Boolean.TRUE.equals(allowed)) {
+            return Result.fail("验证码发送太频繁，请稍后再试");
         }
         String code = String.valueOf(ThreadLocalRandom.current().nextInt(100000, 1000000));
         stringRedisTemplate.opsForValue().set(RedisConstants.LOGIN_CODE_KEY + phone, code,
@@ -45,8 +56,20 @@ public class UserService {
         if (phone == null || !phone.matches("^1[3-9]\\d{9}$")) {
             return Result.fail("手机号格式错误");
         }
+        String failureKey = LOGIN_FAILURE_KEY + phone;
+        String failureCount = stringRedisTemplate.opsForValue().get(failureKey);
+        if (failureCount != null && Long.parseLong(failureCount) >= MAX_LOGIN_FAILURES) {
+            return Result.fail("登录失败次数过多，请稍后再试");
+        }
         String cacheCode = stringRedisTemplate.opsForValue().get(RedisConstants.LOGIN_CODE_KEY + phone);
         if (cacheCode == null || !cacheCode.equals(form.getCode())) {
+            Long failures = stringRedisTemplate.opsForValue().increment(failureKey);
+            if (failures != null && (failures == 1 || failures == MAX_LOGIN_FAILURES)) {
+                stringRedisTemplate.expire(failureKey, LOGIN_FAILURE_WINDOW_MINUTES, TimeUnit.MINUTES);
+            }
+            if (failures != null && failures >= MAX_LOGIN_FAILURES) {
+                return Result.fail("登录失败次数过多，请稍后再试");
+            }
             return Result.fail("验证码错误");
         }
         User user = userMapper.selectOne(new LambdaQueryWrapper<User>().eq(User::getPhone, phone));
@@ -76,6 +99,8 @@ public class UserService {
         String tokenKey = RedisConstants.LOGIN_USER_KEY + token;
         stringRedisTemplate.opsForHash().putAll(tokenKey, userMap);
         stringRedisTemplate.expire(tokenKey, RedisConstants.LOGIN_USER_TTL, TimeUnit.MINUTES);
+        stringRedisTemplate.delete(RedisConstants.LOGIN_CODE_KEY + phone);
+        stringRedisTemplate.delete(failureKey);
         return Result.ok(token);
     }
     public Result updateProfile(String nickName, String icon, String token) {

@@ -14,13 +14,16 @@ import com.xiaodoucheng.insightagent.entity.DatasetRow;
 import com.xiaodoucheng.insightagent.mapper.DatasetMapper;
 import com.xiaodoucheng.insightagent.mapper.DatasetRowMapper;
 import com.xiaodoucheng.insightagent.utils.UserHolder;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.data.redis.core.RedisTemplate;
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.RejectedExecutionException;
 
+@Slf4j
 @Service
 public class DatasetService {
 
@@ -63,7 +66,14 @@ public class DatasetService {
         dataset.setColumnsJson("[]");
         dataset.setStatus("PROCESSING");
         datasetMapper.insert(dataset);
-        datasetParseService.parseAsync(dataset.getId(), bytes, fileType);
+        try {
+            datasetParseService.parseAsync(dataset.getId(), bytes, fileType);
+        } catch (RejectedExecutionException e) {
+            log.warn("数据集 {} 解析任务入队失败", dataset.getId(), e);
+            dataset.setStatus("FAILED");
+            datasetMapper.updateById(dataset);
+            return Result.fail("系统正忙，请稍后再上传");
+        }
         return Result.ok(dataset.getId());
     }
 
@@ -229,6 +239,12 @@ public class DatasetService {
         Long userId = UserHolder.getUser().getId();
         if (dataset == null || !dataset.getUserId().equals(userId)) {
             return Result.fail("数据集不存在");
+        }
+        if ("PROCESSING".equals(dataset.getStatus())) {
+            return Result.fail("数据还在处理中，请稍等");
+        }
+        if (!"DONE".equals(dataset.getStatus())) {
+            return Result.fail("数据解析失败，请重新上传");
         }
         List<DatasetRow> rows = datasetRowMapper.selectList(new LambdaQueryWrapper<DatasetRow>()
                 .eq(DatasetRow::getDatasetId, id)

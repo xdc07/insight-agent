@@ -1,6 +1,7 @@
 package com.xiaodoucheng.insightagent.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.xiaodoucheng.insightagent.common.RedisConstants;
 import com.xiaodoucheng.insightagent.common.RequireRole;
 import com.xiaodoucheng.insightagent.common.Result;
 import com.xiaodoucheng.insightagent.entity.AuditLog;
@@ -13,9 +14,12 @@ import com.xiaodoucheng.insightagent.mapper.DatasetRowMapper;
 import com.xiaodoucheng.insightagent.mapper.UserMapper;
 import com.xiaodoucheng.insightagent.service.AuditLogService;
 import com.xiaodoucheng.insightagent.utils.UserHolder;
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -23,8 +27,7 @@ import java.util.Set;
  * 管理员接口，整个类都要求 ADMIN 角色。
  * 普通用户调这里会先被 LoginInterceptor 拦（没登录是 401），
  * 登录了但不是管理员会被 RoleInterceptor 拦（403）。
- * 注意：改了某个用户的角色之后，那个用户要重新登录一次，
- * 新 Token 里才有新角色，老 Token 里还是旧角色，这是 Token 方案本身的特点。
+ * 修改角色后清理该用户已有的 Token，用户需要重新登录。
  * 删数据集、改角色这类敏感操作会写审计日志，可以用 /admin/audit-logs 回看。
  */
 @RestController
@@ -100,6 +103,23 @@ public class AdminController {
             return Result.fail("不能把自己的管理员身份去掉");
         }
         String oldRole = user.getRole();
+        if (!role.equals(oldRole)) {
+            Set<String> tokensToDelete = new HashSet<>();
+            ScanOptions scanOptions = ScanOptions.scanOptions()
+                    .match(RedisConstants.LOGIN_USER_KEY + "*").count(1000).build();
+            try (Cursor<String> tokens = stringRedisTemplate.scan(scanOptions)) {
+                while (tokens.hasNext()) {
+                    String tokenKey = tokens.next();
+                    Object tokenUserId = stringRedisTemplate.opsForHash().get(tokenKey, "id");
+                    if (id.toString().equals(tokenUserId)) {
+                        tokensToDelete.add(tokenKey);
+                    }
+                }
+            }
+            if (!tokensToDelete.isEmpty()) {
+                stringRedisTemplate.delete(tokensToDelete);
+            }
+        }
         user.setRole(role);
         userMapper.updateById(user);
         auditLogService.log("UPDATE_ROLE", "USER", id,
